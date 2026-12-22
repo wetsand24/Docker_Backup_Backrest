@@ -1,0 +1,22 @@
+services:
+  backrest:
+    image: ghcr.io/garethgeorge/backrest:v1.15.1
+    container_name: backrest
+    hostname: backrest
+    restart: unless-stopped
+    ports:
+      - 9898:9898
+    environment:
+      BACKREST_DATA: /data
+      BACKREST_CONFIG: /config/config.json
+      XDG_CACHE_HOME: /cache
+      TMPDIR: /tmp
+      TZ: Etc/UTC
+    volumes:
+      - ./data:/data
+      - ./config:/config
+      - ./cache:/cache
+      - ./tmp:/tmp
+      - ./certs:/certs:ro
+      - /opt/stacks:/stacks:ro
+      - ./restore:/restore
