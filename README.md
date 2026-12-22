@@ -4,7 +4,7 @@ These are the files and commands from my Backrest video, in the same order. I ba
 
 ▶️ Video: https://youtu.be/Ds762IF4Zh0
 
-It covers the apps and their data. It doesn't back up Ubuntu itself, or anything outside `/opt/stacks` unless you add it.
+It covers the apps and their data. It doesn't back up Ubuntu itself, or anything outside `/opt/stacks` unless you add it. [What about the whole server?](#what-about-the-whole-server) shows how to add your settings and your own files.
 
 I ran it in my lab in December 2026 with these versions:
 
@@ -29,6 +29,7 @@ A few parts go further than what I ran in my lab. Those say so where they start,
 - [4. The plan and the first backup](#4-the-plan-and-the-first-backup)
 - [5. Get one file back](#5-get-one-file-back)
 - [6. Rebuild everything on a new server](#6-rebuild-everything-on-a-new-server)
+- [What about the whole server?](#what-about-the-whole-server)
 - [Error messages](#error-messages)
 - [Apps that keep files in a Docker volume, and the official Paperless file](#apps-that-keep-files-in-a-docker-volume-and-the-official-paperless-file)
 - [Apps with other databases](#apps-with-other-databases)
@@ -728,6 +729,91 @@ cd /opt/stacks
 ```
 
 The new backup is in the same repository, next to the old ones.
+
+## What about the whole server?
+
+Everything up to here is about the apps. The settings of Ubuntu itself are in `/etc`, and the files of your users are in `/home`. You can add both to Backrest.
+
+That still isn't a copy of the server you can start from. It has no partitions and no boot loader, and live databases still need the export from part 3. It helps when you need an old setting or one of your own files again.
+
+`/etc` and `/home` can hold passwords and keys, like the password hashes of your Linux users, SSH keys and the history of what you typed. Restic encrypts all of it, but anyone who can sign in to Backrest can restore those files. So use a good password for it, and look at [Protecting Backrest's own page](#protecting-backrests-own-page).
+
+### Let Backrest see the two folders
+
+On the Docker server:
+
+```bash
+cd /opt/stacks/backrest
+cp compose.yaml compose.yaml.before
+nano compose.yaml
+```
+
+Add these two lines under the `/opt/stacks:/stacks:ro` line. With `ro`, Backrest can read the folders but can't change them:
+
+```yaml
+      - /etc:/host/etc:ro
+      - /home:/host/home:ro
+```
+
+```bash
+docker compose up -d
+```
+
+Your login, the repository and the plan are still there after that. Save the new `compose.yaml` outside this server too, in place of the old one.
+
+### A second plan
+
+I made a second plan for this. The check in the first plan cancels everything in it when an export fails, and your settings don't need to wait for a database.
+
+Click Add Plan:
+
+| Field | What goes in |
+|---|---|
+| Plan Name | `server-files` |
+| Repository | `backupbox` |
+| Paths | `/host/etc` and `/host/home` |
+| Schedule | Cron, `45 2 * * *` |
+| Retention | By Time Period: Hourly 0, Daily 7, Weekly 4, Monthly 6 |
+
+It doesn't need the hook. Add these two under Excludes, one line each. They leave out caches and the trash, for every user:
+
+```
+/host/home/*/.cache
+/host/home/*/.local/share/Trash
+```
+
+This shows the biggest folders in `/home`, in case there's something else you don't need, like downloads you can get again:
+
+```bash
+sudo du -xh --max-depth=2 /home | sort -h | tail -n 15
+```
+
+Submit it, open `server-files` and click Backup Now. On my small lab server it was 897 files and 2.4 MB, with no warnings. Files that only root can read were in it too. The second backup added nothing, because nothing had changed.
+
+### Get a file back
+
+It works like in [part 5](#5-get-one-file-back). In the Snapshot Browser, the files are under `host`, then `etc` or `home`. Use a new folder name every time you restore, because Backrest refuses a target folder that already exists.
+
+I restored `/host/home/demo/.bashrc` to `/restore/bashrc` and copied it back. Put in your own username for `your-user`:
+
+```bash
+cd /opt/stacks
+sudo cp -a \
+  backrest/restore/bashrc/.bashrc /home/your-user/
+```
+
+For a file from `/etc`, look at the difference first. This is for `/host/etc/hosts`, restored to `/restore/hosts`. If it prints nothing, both files are the same:
+
+```bash
+cd /opt/stacks
+sudo diff backrest/restore/hosts/hosts /etc/hosts
+```
+
+Only copy back the single files you need. Never copy the whole `etc` folder over the one of a running server, and not onto a new server either. It has the disk, network and user settings of the old machine in it, and the new one may not start or let you in anymore.
+
+### If you want the exact same server back
+
+For that you need an image of the whole disk. For a virtual machine on Proxmox, look at Proxmox Backup Server. For a physical PC, look at a disk imaging tool such as Clonezilla. I haven't tested either of them for this guide. I'd still keep the backups from this guide next to it, because getting one file or one app back is easier with them.
 
 ## Error messages
 
